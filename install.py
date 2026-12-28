@@ -385,6 +385,29 @@ def modifyNginx():
             with open(rPath, "w") as rFile:
                 rFile.write(rData)
 
+def install_echo_engine():
+    """Use the same verified release in a checkout or standalone install.py."""
+    import hashlib
+    from pathlib import Path
+    expected = "b42114cad189595846e0762f3ef3ae24f28e4952706be026150e8289b4aca69b"
+    local = Path(__file__).resolve().with_name("echo_ffmpeg.py")
+    data = local.read_bytes() if local.is_file() else b""
+    if hashlib.sha256(data).hexdigest() != expected:
+        data = subprocess.check_output([
+            "curl", "-fsSL", "--proto", "=https", "--retry", "2",
+            "--max-time", "90",
+            "https://raw.githubusercontent.com/memet1968konya/ECHO-STREAM-22F/main/echo_ffmpeg.py"
+        ])
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise RuntimeError("FFmpeg kurucusu doğrulanamadı. Güncel install.py kullanın.")
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir="/root", delete=False) as tmp:
+        tmp.write(data)
+    helper = "/root/echo_ffmpeg.py"
+    os.replace(tmp.name, helper)
+    subprocess.run(["/usr/bin/python3", "-I", helper, "kur"], check=True)
+
+
 if __name__ == "__main__":
     try: rVersion = os.popen('lsb_release -sr').read().strip()
     except: rVersion = None
@@ -425,6 +448,7 @@ if __name__ == "__main__":
                 if rType.upper() == "MAIN": 
                     modifyNginx()
                     update(rType.upper())
+                install_echo_engine()
                 start()
                 printc("Installation completed!", col.GREEN, 1)
                 if rType.upper() == "MAIN":
@@ -443,7 +467,8 @@ if __name__ == "__main__":
             printc("Update To Xtream-UI CKMOD 41 ? Y/N?", col.BRIGHT_YELLOW)
             if input("  ").upper() == "Y":
                 if not update(rType.upper()): sys.exit(1)
-                printc("Installation completed!", col.GREEN, 1)
+                install_echo_engine()
                 start()
+                printc("Installation completed!", col.GREEN, 1)
             else: printc("Install Xtream Codes Main first!", col.BRIGHT_RED)
     else: printc("Invalid installation type", col.BRIGHT_RED)
