@@ -1,0 +1,17 @@
+[Unit]
+Description=Check ECHO 22F release metadata and stage approved updates
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=xtreamcodes
+Group=xtreamcodes
+StateDirectory=echo22f-sync
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /opt/echo22f-sync/releases.py check
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=150
+UMask=0077

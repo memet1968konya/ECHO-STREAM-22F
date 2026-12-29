@@ -1,0 +1,10 @@
+[Unit]
+Description=Handle manual ECHO 22F update requests
+
+[Path]
+PathExists=/var/lib/echo22f-sync/install-request
+PathExists=/var/lib/echo22f-sync/check-request
+Unit=echo22f-check.service
+
+[Install]
+WantedBy=multi-user.target

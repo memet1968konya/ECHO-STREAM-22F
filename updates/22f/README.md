@@ -6,7 +6,7 @@ Bu dosyalar özelleştirilmiş 22F kurulumu içindir. GitHub'a yüklemek çalı�
 
 Mevcut ana sunucuda root olarak depo kökünde `python3 -I install.py --echo-update` çalıştırın. Bu seçenek panel ve pytools dizinlerini silmez, FFmpeg derlemez ve yayın servislerini yeniden başlatmaz. Yeni MAIN kurulumunda bu adım otomatik çalışır. Mevcut 22F paneli algılandığında etkileşimli UPDATE seçeneği ayrıca FFmpeg profilini uygular. LB kurulumu panel dosyalarına dokunmaz.
 
-Kurucu paket dosyalarını sabit bir GitHub sürümünün SHA-256 değerleriyle kontrol eder. Yerel kopya uygun değilse aynı sürümden indirir. Özel depo kullanıyorsanız tam depo kopyasından çalıştırın. Yeni bir GitHub sürümüne geçmek için güncel kurucuyu tekrar çalıştırın.
+Kurucu paket dosyalarını sabit bir GitHub sürümünün SHA-256 değerleriyle kontrol eder. Yerel kopya uygun değilse aynı sürümden indirir. Özel depo kullanıyorsanız tam depo kopyasından çalıştırın. Uyumlu panel sürümleri için aşağıdaki elle kurulum bölümüne bakın.
 
 - Yönetici ve sunucu yönetimi izni bulunan hesaplarda **System Update · 22F** bağlantısı açılır. Yama kontrolünü buradan sıraya alabilirsiniz. Mevcut güncelleme bağlantısı da korunur.
 - `echo22f-sync.timer` yaklaşık 45 saniye arayla dosyaları kontrol eder. Panel güncelleyicisi izlenen dosyaları değiştirdiğinde içerik iki taramada aynı kalırsa kurulu yamalar yeniden uygulanır. Elle başlatılan kontrol ilk taramada çalışır. Servis ağ erişimi olmadan xtreamcodes hesabıyla çalışır.
@@ -82,3 +82,9 @@ Yönetici kullanıcı formunda ülke seçimi için önce “Ülkeyi değiştir�
 Özel MAIN kurulumunda pytools/config.py mevcutsa echo22f-guide.timer beş dakikada bir çalışır. İlk taramada eksik EK Turkey ve EK Germany kaynakları eklenir. crons/epg.php yayın rehberini içe aktarır. Logo kataloğu iptv-org/database üzerinden günlük yenilenir. Yalnızca eksik canlı kanal alanları doldurulur. Birden fazla eşleşme, eksik katalog ve kaynaksız kanal durumunda sonuç boş kalabilir. Önceden atanmış ancak çalışmayan adresler değiştirilmez.
 
 Takip için `journalctl -u echo22f-guide.service -n 25 --no-pager` kullanın. Taramayı durdurmak için `systemctl disable --now echo22f-guide.timer` ve devam eden işlem için `systemctl stop echo22f-guide.service` çalıştırın. Bu komutlar eklenen kayıtları geri almaz.
+
+## GitHub bildirimi ve elle kurulum
+
+Ana sunucuda bir kez güncel kurucuyu `--echo-update` ile çalıştırın. echo22f-check.timer beş dakikada bir main dalındaki install.py dosyasının sürüm ve sağlama toplamı alanlarını okur. Uzak kurucuyu çalıştırmaz. Üst menüdeki Yeni sürüm bildirimi sayfa yenilenince görünür. System Update · 22F / DNS sayfasında sunucu yönetimi yetkili yönetici Şimdi kontrol et veya Güncellemeyi kur seçebilir. Kurulu yamaları yeniden uygula yalnızca yerel sürümü kullanır.
+
+Onay, gösterilen ECHO_REF paket kimliği içindir. Onaydan sonra kimlik değişirse tekrar onay gerekir. SHA-256 doğrulanan panel dosyaları xtreamcodes kullanıcısıyla hazırlanır. Sonraki sync görevinde uygulama denenir ve başarılı olursa active.json değiştirilir. Eski paket ve yedekler /var/lib/echo22f-sync içinde tutulur. Servis, DNS yöneticisi veya güncelleme altyapısı değişirse yöneticiye ana sunucuda doğrulanmış kurucuyu çalıştırması bildirilir. Bu dosyaları web panelinden değiştirmek mümkün değildir. GitHub deposuna yazma yetkisi olanlara güvenilir. Sürüm yayımlarken yeni paket commit kimliğini ECHO_REF olarak ve dosyaların SHA-256 değerlerini ECHO_FILES içinde güncelleyin.

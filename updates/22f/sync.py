@@ -24,7 +24,13 @@ FILES = ('admin/table_search.php', 'admin/mags.php', 'admin/header.php',
 EXTRA = Path('/etc/echo22f-domains/names.conf')
 MENU = '''<!-- ECHO-22F-SYNC -->
 <?php if (!empty($rPermissions["is_admin"]) && hasPermissions("adv","servers")) { ?>
-<li class="dropdown"><a class="nav-link" href="./echo22f_sync.php">System Update · 22F / DNS</a></li>
+<li class="dropdown"><a class="nav-link" href="./echo22f_sync.php">System Update · 22F / DNS<?php
+$echoNotice = json_decode((string)@file_get_contents('/var/lib/echo22f-sync/notice.json'),true);
+$echoBase = json_decode((string)@file_get_contents('/opt/echo22f-sync/version.json'),true);
+$echoActive = json_decode((string)@file_get_contents('/var/lib/echo22f-sync/active.json'),true);
+$echoRef = (($echoActive['base'] ?? '') === ($echoBase['ref'] ?? '-')) ? $echoActive['ref'] : ($echoBase['ref'] ?? '');
+if (!empty($echoNotice['latest']) && $echoNotice['latest'] !== $echoRef) echo ' <strong style="color:#ffca44">Yeni sürüm</strong>';
+?></a></li>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("a.dropdown-toggle, a.has-arrow, .topbar-menu a, #sidebar-menu a").forEach(function (item) {
@@ -45,7 +51,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 def menu(text):
     if 'echo22f_sync.php' in text:
-        if 'Yayın alan adları' not in text and '<!-- ECHO-22F-SYNC -->' in text:
+        if 'echoNotice' not in text and '<!-- ECHO-22F-SYNC -->' in text:
             i = text.index('<!-- ECHO-22F-SYNC -->')
             end = text.index('<?php } ?>',i)+len('<?php } ?>')
             return text[:i]+MENU+text[end:]
@@ -210,7 +216,10 @@ def main(force=False):
             atomic(candidate,sig.encode())
             return
     status('Kontrol ediliyor')
-    planned, notes = changes(data,json.loads((HERE/'dns.json').read_text()))
+    config = HERE/'dns.json'
+    if HERE.parent == STATE and HERE.name.startswith('release-'):
+        config = Path('/opt/echo22f-sync/dns.json')
+    planned, notes = changes(data,json.loads(config.read_text()))
     apply(data,planned)
     expected = signature({**data,**planned})
     if signature(snapshot())!=expected:
