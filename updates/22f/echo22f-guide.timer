@@ -1,0 +1,10 @@
+[Unit]
+Description=Check ECHO channel metadata every five minutes
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=5min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

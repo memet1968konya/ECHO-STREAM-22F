@@ -20,7 +20,7 @@ LB = runpy.run_path(str((HERE if (HERE/"ECHO-LB.py").exists() else HERE.parents[
 FILES = ('admin/table_search.php', 'admin/mags.php', 'admin/header.php',
          'admin/header_sidebar.php', 'admin/echo22f_sync.php',
          'admin/servers.php', 'admin/echo_lb_progress.php', 'pytools/balancer.py',
-         'wwwdir/includes/ek_yol.php', 'nginx/conf/nginx.conf')
+         'wwwdir/includes/ek_yol.php', 'nginx/conf/nginx.conf', 'admin/user.php')
 EXTRA = Path('/etc/echo22f-domains/names.conf')
 MENU = '''<!-- ECHO-22F-SYNC -->
 <?php if (!empty($rPermissions["is_admin"]) && hasPermissions("adv","servers")) { ?>
@@ -88,6 +88,12 @@ def changes(data, settings):
         new[name] = fn(data[name].decode()).encode()
     transform(FILES[0], PANEL['mag'])
     transform(FILES[1], PANEL['clean_js'])
+    if data['admin/user.php']:
+        try:
+            transform('admin/user.php', PANEL['manual_country'])
+            notes.append('Ülke seçimi manuel')
+        except ValueError:
+            notes.append('Ülke yaması uygulanamadı: user.php sürümünü kontrol edin')
     transform(FILES[2], menu)
     if data[FILES[3]]:
         transform(FILES[3], menu)

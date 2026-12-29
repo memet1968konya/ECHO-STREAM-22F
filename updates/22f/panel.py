@@ -26,6 +26,43 @@ def mag(source):
     return ''.join(lines)
 
 
+def manual_country(source):
+    """Only submit a country when the administrator explicitly opts in."""
+    tag = 'ECHO-COUNTRY-MANUAL'
+    if tag in source:
+        if source.count(tag) != 1 or 'name="echo_country_change"' not in source:
+            raise ValueError('Incomplete country patch')
+        return source
+    submit = 'if (isset($_POST["submit_user"])) {'
+    field = '<select name="forced_country" id="forced_country"'
+    if (source.count(submit) != 1 or source.count(field) != 1
+            or '$rArray = getUser($_POST["edit"])' not in source
+            or '"forced_country" => ""' not in source
+            or '$rArray[$rKey] = $rValue;' not in source):
+        raise ValueError('Unknown user form')
+    guard = r'''
+    // ECHO-COUNTRY-MANUAL
+    if (($_POST["echo_country_change"] ?? "") !== "1" || !isset($_POST["forced_country"])) {
+        unset($_POST["forced_country"]);
+    } elseif (!is_string($_POST["forced_country"]) ||
+              !preg_match('/\A(?:[A-Z]{2}|A[12]|O1|ALL)?\z/', $_POST["forced_country"])) {
+        http_response_code(400);
+        exit("Invalid country");
+    }
+    unset($_POST["echo_country_change"]);
+'''
+    toggle = '''<label><input type="checkbox" name="echo_country_change" value="1" autocomplete="off"
+            onchange="document.getElementById('forced_country').disabled=!this.checked"> Ülkeyi değiştir / Change country</label><br>
+        '''
+    source = source.replace(submit, submit + guard)
+    source = source.replace(field, toggle + field + ' disabled autocomplete="off"')
+    # Preserve the legacy ALL sentinel even if absent from the base dropdown.
+    end = source.index('</select>', source.index(field))
+    return source[:end] + '''<?php if (($rUser["forced_country"] ?? "") === "ALL" && !in_array("ALL", array_column($rCountries, "id"), true)) { ?>
+        <option value="ALL" selected>ALL</option><?php } ?>
+        ''' + source[end:]
+
+
 def clean_js(source):
     start = '<!-- ECHO-MAG-EDIT-FINAL -->'
     end = '<!-- ECHO-MAG-EDIT-FINAL-END -->'
