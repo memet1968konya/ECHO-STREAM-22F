@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for changed ECHO panel files after System Update
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=45s
+AccuracySec=5s
+Unit=echo22f-sync.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Reconcile the installed ECHO 22F panel patches
+After=local-fs.target
+ConditionPathExists=/home/xtreamcodes/iptv_xtream_codes/admin/table_search.php
+
+[Service]
+Type=oneshot
+User=xtreamcodes
+Group=xtreamcodes
+ExecStart=/usr/bin/python3 -I /opt/echo22f-sync/sync.py
+StateDirectory=echo22f-sync
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/xtreamcodes/iptv_xtream_codes/admin /home/xtreamcodes/iptv_xtream_codes/pytools /home/xtreamcodes/iptv_xtream_codes/wwwdir/includes
+UMask=0077
