@@ -48,19 +48,9 @@ if (!$row || !$row['enabled'] || !$row['admin_enabled'] || $row['is_mag'] || $ro
    !hash_equals(echo22_code($row),$token)) echo22_deny();
 echo json_encode(array('id'=>(string)$row['id'],'username'=>$row['username'],'password'=>$row['password']));
 '''
-widget=r'''
-<?php if (isset($rUser['id']) && !empty($rPermissions['is_admin']) && hasPermissions("adv","edit_user") && empty($rUser['is_mag']) && empty($rUser['is_e2'])) {
-  if ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS']==='on') || (isset($_SERVER['SERVER_PORT']) && intval($_SERVER['SERVER_PORT'])===8443)) {
-    require_once '/etc/echo-pair22/code.php';
-    $echo22code=echo22_code($rUser);
-    if ($echo22code!=='') { ?>
-<label for="echo22code" style="margin-top:12px">ECHO 22F TV · Kalıcı giriş kodu</label>
-<input id="echo22code" type="text" readonly autocomplete="off" class="form-control" onclick="this.select()" value="<?php echo htmlspecialchars($echo22code,ENT_QUOTES,'UTF-8'); ?>">
-<small>Kodu şifre gibi koruyun. Şifre değişince kod yenilenir.</small>
-<?php } } else { echo '<div>Giriş kodu için paneli HTTPS ile 8443 portundan açın.</div>'; } } ?>
-'''
 challenge='''
         # ECHO22-ACME
+        if ($uri ~ "^/[.]well-known/acme-challenge/[A-Za-z0-9_-]+$") { break; }
         location ^~ /.well-known/acme-challenge/ { root /var/lib/echo-pair22; default_type text/plain; }
 '''
 tls='''
@@ -80,30 +70,45 @@ tls='''
             fastcgi_pass php;
         }
 '''
+def server_end(s,start):
+    depth=1
+    for m in re.finditer(r'''#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[{}]''',s[start:]):
+        if m[0]=='{':depth+=1
+        if m[0]=='}':depth-=1
+        if depth==0:return start+m.start()
+    raise RuntimeError('Nginx server bloğu kapanmadı')
+
 def patch(s,html):
-    if 'ECHO22-' in s or 'echo22code' in html: raise RuntimeError('Zaten kurulu veya kısmi kurulum var')
-    if not re.search(r'upstream\s+php\s*\{',s): raise RuntimeError('php upstream bulunamadı')
-    # Match the public streaming virtual host only.
-    found=[]
-    for m in re.finditer(r'(?m)^\s*server\s*\{',s):
-        body=s[m.end():]
-        depth=1
-        for b in re.finditer(r'#[^\n]*|[{}]',body):
-            if b[0].startswith('#'):continue
-            depth+=1 if b[0]=='{' else -1
-            if depth==0:break
-        block=body[:b.start()]
-        if re.search(r'(?m)^\s*root\s+[^;]*?/wwwdir/?\s*;',block) and (re.search(r'(?m)^\s*listen\s+(?:[\d.]+:)?80[ ;]',block) or re.search(r'(?m)^\s*include\s+[^;]*ports[^;]*;',block)):
-            found.append(m.end())
-    if len(found)!=1: raise RuntimeError('Tek bir wwwdir port 80 bloğu bulunamadı, işlem durdu')
-    i=found[0]
+    if 'ECHO22-' in s:raise RuntimeError('Kurulum işaretleri mevcut. Yeniden kurulum yapılmadı.')
+    if 'echo22code' not in html:raise RuntimeError('Önce 1.14.29 veya üstünü yükleyin')
+    panels=list(re.finditer(r'# ECHO-PANEL-PATH\s+server\s*\{\s*listen\s+'+re.escape(ip)+r':80\s*;',s))
+    if len(panels)!=1:raise RuntimeError('ECHO-PANEL-PATH 80 bulunamadı')
+    i=panels[0].end()
+    panel=s[i:server_end(s,i)]
+    backends=set(re.findall(r'(?m)^[ \t]*fastcgi_pass\s+([A-Za-z0-9_./:\[\]-]+)\s*;',panel))
+    if len(backends)!=1:raise RuntimeError('Panelin fastcgi_pass hedefi tekil değil')
+    backend=backends.pop()
+    streams=[]
+    for m in re.finditer(r'(?m)^[ \t]*server\s*\{',s):
+        body=s[m.end():server_end(s,m.end())]
+        if re.search(r'(?m)^\s*root\s+\S*/wwwdir/?\s*;',body) and re.search(r'(?m)(?:^|;)\s*listen\s+(?:(?:0\.0\.0\.0|'+re.escape(ip)+r'):)?8080(?:\s+[^;]*)?;',body):
+            streams.append(body)
+    if len(streams)!=1:raise RuntimeError('8080 wwwdir bloğu eşleşmedi')
+    # Preserve the old HTTP/HTTPS listeners, their certificates and client IP handling.
+    body=streams[0]
+    body=re.sub(r'(?m)(?:^|(?<=;))[ \t]*(?:listen|ssl|ssl_certificate|ssl_certificate_key|ssl_protocols|ssl_trusted_certificate)\s+[^;{}]+;', '',body)
+    if re.search(r'(?m)(?:^|;)\s*(?:listen|ssl_certificate|ssl_certificate_key)\s+',body):
+        raise RuntimeError('Beklenmeyen SSL ayarları')
     acme=s[:i]+challenge+s[i:]
-    final=s[:i]+challenge+tls+s[i:]
+    secure=tls.split('        location =')[0].replace('listen 8443 ssl;', 'listen '+ip+':8444 ssl;').replace('# ECHO22-HTTPS','# ECHO22-ADMIN')
+    public=tls.replace('listen 8443 ssl;', 'listen '+ip+':8443 ssl;').replace('fastcgi_pass php;', 'fastcgi_pass '+backend+';')
+    final=s[:i]+challenge+secure+s[i:]
+    # Place the additional vhost before the panel marker, outside other server blocks.
+    pos=final.index('# ECHO-PANEL-PATH')
+    final=final[:pos]+'server {'+public+body+'}\n    '+final[pos:]
     final,n=re.subn(r'(?m)^(\s*http\s*\{)',r'\1\n    limit_req_zone $binary_remote_addr zone=echo22pair:1m rate=10r/m;',final,count=1)
     if n!=1: raise RuntimeError('http bloğu yok')
-    h,n=re.subn(r'''(?i)<input\b[^>]*\bname=["']username["'][^>]*?(?:<\?php.*?\?>[^>]*)?>''',lambda m:m[0]+widget,html,flags=re.S)
-    if n!=1 or 'getUser(' not in html or 'hasPermissions(' not in html:raise RuntimeError('22F user.php uyuşmuyor')
-    return acme,final,h
+    return acme,final
 def run(*a,**kw):subprocess.run(list(map(str,a)),check=True,**kw)
 def put(f,data,mode=0o644,gid=0,uid=0):
     fd,tmp=tempfile.mkstemp(dir=f.parent)
@@ -120,26 +125,30 @@ def reload_ng():
     time.sleep(2)
 def deploy():
     import grp
+    os.umask(0o022)
     gid=grp.getgrnam('xtreamcodes').gr_gid
     (base/'live').mkdir(exist_ok=True)
     for name in ['fullchain.pem','privkey.pem']:put(base/'live'/name,(cert/name).read_bytes(),0o640,gid)
     reload_ng()
 def install():
     import grp
+    os.umask(0o022)
     gid=grp.getgrnam('xtreamcodes').gr_gid
     if not any(ip in line.split('/')[0].split() for line in subprocess.check_output(['ip','-4','-o','addr'],text=True).splitlines()):raise RuntimeError('Yalnız ana sunucu 163.172.82.63')
     if any(f.is_symlink() or not f.is_file() for f in (cfg,admin,php,ng)):raise RuntimeError('22F yolları doğrulanamadı')
     old=cfg.read_bytes();orig=admin.read_bytes()
-    acme,final,h=patch(old.decode(),orig.decode())
-    with socket.socket() as sock:sock.bind(('',8443))
+    acme,final=patch(old.decode(),orig.decode())
+    for port in (8443,8444):
+        with socket.socket() as sock:sock.bind((ip,port))
     if '--with-http_ssl_module' not in subprocess.getoutput(str(ng)+' -V'):raise RuntimeError('Nginx SSL modülü eksik')
     run(ng,'-t','-c',cfg)
+    print('22F panel ve yayın bloğu doğrulandı.',flush=True)
     base.mkdir(exist_ok=True,mode=0o755)
     if base.is_symlink() or base.stat().st_uid or base.stat().st_mode&0o022:raise RuntimeError('Güvensiz dizin')
     if not (base/'key').exists():put(base/'key',secrets.token_bytes(32),0o640,gid)
     put(base/'code.php',lib);put(base/'pair.php',api)
     for f in ['code.php','pair.php']:run(php,'-l',base/f)
-    run(php,'-l',input=h.encode())
+    run(php,'-l',admin)
     run('runuser','-u','xtreamcodes','--',php,'-r', '''require "/etc/echo-pair22/code.php";
     $a=array("id"=>44,"username"=>"fixture","password"=>"sample");
     $b=$a;$b["id"]=45;$c=$a;$c["password"]="changed";
@@ -160,21 +169,38 @@ def install():
     args=['--config-dir',base/'le','--work-dir',base/'work','--logs-dir',base/'logs']
     put(base/'install.py',Path(__file__).read_bytes(),0o700)
     try:
+        if cfg.read_bytes()!=old:raise RuntimeError('Nginx ayarları değişti')
         replace(cfg,acme);reload_ng()
+        token=secrets.token_hex(16)
+        probe_file=web/'.well-known/acme-challenge'/token
+        probe_file.parent.mkdir(parents=True,exist_ok=True)
+        put(probe_file,token)
+        try:
+            if subprocess.check_output(['curl','-q','--noproxy','*','-fsS','--max-time','8','http://'+ip+'/.well-known/acme-challenge/'+token],text=True)!=token:
+                raise RuntimeError('80 doğrulama adresi yanıtı farklı')
+        finally:probe_file.unlink(missing_ok=True)
         run(cb,'certonly',*args,'--non-interactive','--agree-tos','--register-unsafely-without-email','--cert-name','echo22','--preferred-profile','shortlived','--webroot','-w',web,'--ip-address',ip)
+        if cfg.read_bytes()!=acme.encode():raise RuntimeError('Nginx yapılandırması değişti')
         replace(cfg,final);deploy()
-        probe=subprocess.check_output(['curl','--noproxy','*','--max-time','12','-sS','-w','%{http_code}','-d','code=9999999999-00000000000000000000','https://'+ip+':8443/echo-pair'],text=True)
+        route=subprocess.check_output(['curl','-q','--noproxy','*','-sS','--max-time','10','-o','/dev/null','-w','%{http_code}','https://'+ip+':8444/'],text=True)
+        if route!='200':raise RuntimeError('8444 panel TLS testi başarısız '+route)
+        probe=subprocess.check_output(['curl','-q','--noproxy','*','--max-time','12','-sS','-w','%{http_code}','-d','code=9999999999-00000000000000000000','https://'+ip+':8443/echo-pair'],text=True)
         if probe.strip()!='{"error":"invalid_code"}403':raise RuntimeError('HTTPS/API kontrolü başarısız, HTTP '+probe[-3:])
         if admin.read_bytes()!=orig:raise RuntimeError('user.php kurulum sırasında değişti')
         put(unit/(timer+'.service'),'[Service]\nType=oneshot\nExecStart='+str(cb)+' renew '+' '.join(map(str,args))+' --deploy-hook "/usr/bin/python3 /etc/echo-pair22/install.py deploy"\n')
         put(unit/(timer+'.timer'),'[Timer]\nOnCalendar=*-*-* 00,06,12,18:15:00\nRandomizedDelaySec=300\nPersistent=true\n[Install]\nWantedBy=timers.target\n')
         run('systemctl','daemon-reload');run('systemctl','enable','--now',timer+'.timer')
-        replace(admin,h)
+
     except BaseException:
-        replace(cfg,old);reload_ng();raise
-    print('HTTPS hazır. Panelin aynı yönetim yolunu https://163.172.82.63:8443 üzerinden açın.')
+        if cfg.read_bytes() in (acme.encode(),final.encode()):replace(cfg,old);reload_ng()
+        raise
+    print('HTTPS hazır. Panelin aynı yönetim yolunu https://163.172.82.63:8444 üzerinden açın.')
 if __name__=='__main__':
     if os.getuid()!=0:sys.exit('root gerekli')
     if sys.argv[1:]==['deploy']:deploy()
-    elif len(sys.argv)==1:install()
+    elif len(sys.argv)==1:
+        try:install()
+        except (RuntimeError,subprocess.CalledProcessError,OSError) as exc:
+            print('DURDU:',exc,file=sys.stderr)
+            sys.exit(1)
     else:sys.exit('Geçersiz komut')
