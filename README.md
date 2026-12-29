@@ -2,6 +2,10 @@
 
 [Mevcut 22F kurulumu için LB, MAG düzenleme ve çoklu DNS güncellemeleri](updates/22f/README.md)
 
+## System Update · 22F
+
+Mevcut MAIN üzerinde depo kökünde `python3 -I install.py --echo-update` komutuyla bir kez etkinleştirin. Sonraki panel güncellemelerinde yerel servis uyumlu MAG, LB ve API yamalarını kontrol eder. Yeni MAIN kurulumunda bu adım otomatiktir. [Kapsam ve geri alma](updates/22f/README.md).
+
 ## Yeni MAIN ve LB kurulumu
 
 Ubuntu 24.04 üzerinde güncel install.py ile MAIN veya LB seçin. Kurucu, servisler başlamadan önce yerel echo_ffmpeg.py dosyasını doğrular. Dosya eksikse veya sürümü farklıysa GitHub üzerinden indirir ve SHA-256 değerini kontrol eder. UPDATE da aynı profili uygular. Bir hata olursa kurulumun tamamlandığını varsaymayın.

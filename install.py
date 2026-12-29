@@ -408,7 +408,108 @@ def install_echo_engine():
     subprocess.run(["/usr/bin/python3", "-I", helper, "kur"], check=True)
 
 
+# ECHO 22F MAIN integration. Payload checksums are generated at release time.
+ECHO_FILES = {
+    "ECHO-LB.py": "dcf2ca5e474cd1493b001f032e43d769047860ff2ec16cdc063733f65b6b8a4d",
+    "updates/22f/panel.py": "379bd35af44dc846c5a940939096c37a281f9f129179f487728e96b68fda12a8",
+    "updates/22f/sync.py": "2f93ec75b1b0dcdfaa40bd5e9ce7b06e1ef1020914fdd61cc42b56a2eb33ef63",
+    "updates/22f/system_update.php": "12954f7c5e7cf9b868661e73bdc8cac77d3939c0eefb9a927dd9b53b8ab0a8ad",
+    "updates/22f/echo22f-sync.service": "bbfe49a20fb0b369eb858e90bb29ef4f567297ea3cc626451b27f116039c287d",
+    "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35"
+}
+ECHO_REF = "eddaa1ff6f9d5c095b4f9a58faeb1200668e314e"
+ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
+
+
+def echo_payload(stage):
+    from pathlib import Path
+    import hashlib
+    for name, sha in ECHO_FILES.items():
+        local = Path(__file__).resolve().parent/name
+        data = local.read_bytes() if local.is_file() else b''
+        if hashlib.sha256(data).hexdigest() != sha:
+            url = 'https://raw.githubusercontent.com/memet1968konya/ECHO-STREAM-22F/'+ECHO_REF+'/'+name
+            data = subprocess.check_output(['curl','-fsSL','--proto','=https','--retry','2',
+                                            '--max-time','60',url])
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise RuntimeError('22F checksum: '+name)
+        out = stage/local.name
+        out.write_bytes(data)
+        out.chmod(0o644)
+
+
+def echo_dns(root, previous):
+    import re
+    conf = (root/'nginx/conf/nginx.conf').read_text()
+    m = re.search(r'# ECHO-IBO-DIRECT\s+listen ([0-9.]+):80;\s+server_name ([^;]+);',conf)
+    if m:
+        return {'ip':m[1], 'hosts':m[2].split()}
+    if '# ECHO-IBO-DIRECT' in conf:
+        raise RuntimeError('22F DNS yapılandırması tanınmadı')
+    return json.loads(previous.read_text()) if previous.is_file() else {}
+
+
+def install_echo_updates():
+    import fcntl, tempfile, runpy
+    from pathlib import Path
+    root = Path(ECHO_HOME)
+    if not (root/'admin/table_search.php').is_file():
+        raise RuntimeError('22F MAIN paneli bulunamadı')
+    base = Path('/opt/echo22f-sync')
+    timer = 'echo22f-sync.timer'
+    unit = 'echo22f-sync.service'
+    system = Path('/etc/systemd/system')
+    with open('/root/.echo22f-install.lock','a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        base.mkdir(mode=0o755,exist_ok=True)
+        if base.resolve()!=base or base.stat().st_uid or base.stat().st_mode & 0o022:
+            raise RuntimeError('Check permissions: '+str(base))
+        base.chmod(0o755)
+        with tempfile.TemporaryDirectory(dir='/opt',prefix='echo22f-stage-') as name:
+            stage = Path(name)
+            echo_payload(stage)
+            settings = echo_dns(root,base/'dns.json')
+            (stage/'dns.json').write_text(json.dumps(settings))
+            (stage/'dns.json').chmod(0o644)
+            if settings:
+                mod = runpy.run_path(str(stage/'panel.py'))
+                conf = root/'nginx/conf/nginx.conf'
+                if conf.resolve()!=conf:
+                    raise RuntimeError('Unexpected Nginx path')
+                old = conf.read_bytes()
+                new = mod['nginx'](old.decode(), settings['ip'],settings['hosts']).encode()
+                if old!=new:
+                    mod['install']({conf:(old,new)})
+            running = subprocess.run(['systemctl','is-enabled','--quiet',timer]).returncode==0
+            if running:
+                subprocess.run(['systemctl','stop',timer],check=True)
+            try:
+                # The timer and manual check share the same service account and lock.
+                for path in stage.iterdir():
+                    if path.is_file():
+                        os.replace(path,base/path.name)
+                for n in (unit,timer):
+                    with tempfile.NamedTemporaryFile(dir=system,delete=False) as t:
+                        t.write((base/n).read_bytes())
+                        os.fchmod(t.fileno(),0o644)
+                    os.replace(t.name,system/n)
+                subprocess.run(['systemctl','daemon-reload'],check=True)
+                subprocess.run(['systemctl','start',unit],check=True)
+                subprocess.run(['runuser','-u','xtreamcodes','--','/usr/bin/python3',
+                                '-I',str(base/'sync.py'),'--force'],check=True,cwd='/')
+            finally:
+                if running:
+                    subprocess.run(['systemctl','start',timer],check=True)
+            subprocess.run(['systemctl','enable','--now',timer],check=True)
+            print('22F yamaları kontrol edildi. System Update · 22F etkin.')
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--echo-update"]:
+        install_echo_updates()
+        sys.exit(0)
+    if sys.argv[1:]:
+        sys.exit("Usage: install.py [--echo-update]")
     try: rVersion = os.popen('lsb_release -sr').read().strip()
     except: rVersion = None
     if not rVersion in rVersions:
@@ -447,7 +548,8 @@ if __name__ == "__main__":
                 configure()
                 if rType.upper() == "MAIN": 
                     modifyNginx()
-                    update(rType.upper())
+                    if not update(rType.upper()): sys.exit(1)
+                    install_echo_updates()
                 install_echo_engine()
                 start()
                 printc("Installation completed!", col.GREEN, 1)
@@ -463,10 +565,17 @@ if __name__ == "__main__":
             else: printc("Installation cancelled", col.BRIGHT_RED)
         else: printc("Invalid entries", col.BRIGHT_RED)
     elif rType.upper() == "UPDATE":
-        if os.path.exists("/home/xtreamcodes/iptv_xtream_codes/wwwdir/api.php"):
+        if os.path.isfile(ECHO_HOME+"/admin/table_search.php"):
+            printc("Apply ECHO 22F updates and FFmpeg profile? Y/N", col.BRIGHT_YELLOW)
+            if input("  ").upper() == "Y":
+                install_echo_updates()
+                install_echo_engine()
+                printc("ECHO 22F update completed", col.GREEN)
+        elif os.path.exists(ECHO_HOME+"/wwwdir/api.php"):
             printc("Update To Xtream-UI CKMOD 41 ? Y/N?", col.BRIGHT_YELLOW)
             if input("  ").upper() == "Y":
                 if not update(rType.upper()): sys.exit(1)
+                install_echo_updates()
                 install_echo_engine()
                 start()
                 printc("Installation completed!", col.GREEN, 1)

@@ -2,6 +2,26 @@
 
 Bu dosyalar özelleştirilmiş 22F kurulumu içindir. GitHub'a yüklemek çalışan sunucuyu değiştirmez. Komutlar depo kökünden çalıştırılır. Canlı yapılandırma, müşteri bilgileri, IP adresleri, yedekler ve kuyruk kayıtları depoda tutulmaz.
 
+## Kurulu MAIN ve System Update
+
+Mevcut ana sunucuda root olarak depo kökünde `python3 -I install.py --echo-update` çalıştırın. Bu seçenek panel ve pytools dizinlerini silmez, FFmpeg derlemez ve yayın servislerini yeniden başlatmaz. Yeni MAIN kurulumunda bu adım otomatik çalışır. Mevcut 22F paneli algılandığında etkileşimli UPDATE seçeneği ayrıca FFmpeg profilini uygular. LB kurulumu panel dosyalarına dokunmaz.
+
+Kurucu altı dosyayı sabit bir GitHub sürümünün SHA-256 değerleriyle kontrol eder. Yerel kopya uygun değilse aynı sürümden indirir. Özel depo kullanıyorsanız tam depo kopyasından çalıştırın. Yeni bir GitHub sürümüne geçmek için güncel kurucuyu tekrar çalıştırın.
+
+- Yönetici ve sunucu yönetimi izni bulunan hesaplarda **System Update · 22F** bağlantısı açılır. Yama kontrolünü buradan sıraya alabilirsiniz. Mevcut güncelleme bağlantısı da korunur.
+- `echo22f-sync.timer` yaklaşık 45 saniye arayla dosyaları kontrol eder. Panel güncelleyicisi izlenen dosyaları değiştirdiğinde içerik iki taramada aynı kalırsa kurulu yamalar yeniden uygulanır. Elle başlatılan kontrol ilk taramada çalışır. Servis ağ erişimi olmadan xtreamcodes hesabıyla çalışır.
+- Özel BAGLA kurucusu ve kurulum paketi bulunmayan standart dağıtımda LB yaması atlanır. MAG listesi ve güncelleme sayfası yine kurulur. DNS bilgileri ECHO-IBO-DIRECT bloğundan alınır. Kayıt yoksa önce aşağıdaki alan adı kurulumunu yapıp kurucuyu tekrar çalıştırın. Nginx bloğu daha sonra silinirse otomatik servis durumu bildirir. Kaydedilmiş DNS bilgilerinden geri yüklemek için ana sunucuda `--echo-update` çalıştırın.
+- Yedekler `/var/lib/echo22f-sync/backup-*` altındadır. Her dizindeki manifest.json ilgili dosya yollarını içerir. Geri almak için önce zamanlayıcıyı kapatın ve servis çalışmasının bitmesini bekleyin. Değişen dosyaları o dizindeki kopyalardan geri yükleyin. Önceden bulunmayan dosyalar manifestte yer alır ve yedek kopyaları yoktur.
+- SQL temizliği ve müşteri ayarları kurucuya ve zamanlayıcıya dahil değildir.
+
+```bash
+systemctl is-active echo22f-sync.timer
+cat /var/lib/echo22f-sync/status
+journalctl -u echo22f-sync.service -n 25 --no-pager
+# Otomatik kontrolü durdurmak için
+systemctl disable --now echo22f-sync.timer
+```
+
 ## MAG ve yayın adresi
 
 Python 3.9 veya üzeri gerekir. Sadece MAG düzenlemesi için aşağıdaki ilk komutu çalıştırın. Alan adı düzenlemesini de eklemek için ikinci örnekte IP ve alan adlarını kendi değerlerinizle değiştirin. Önce değişecek dosyaları kontrol edin. Uygulamak için aynı komutun sonuna `--apply` ekleyin.
