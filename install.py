@@ -412,12 +412,14 @@ def install_echo_engine():
 ECHO_FILES = {
     "ECHO-LB.py": "dcf2ca5e474cd1493b001f032e43d769047860ff2ec16cdc063733f65b6b8a4d",
     "updates/22f/panel.py": "c0d789747874b50ae722c29db0414befeb5d0a5e03442f7783ecf716cd80368d",
-    "updates/22f/sync.py": "2f93ec75b1b0dcdfaa40bd5e9ce7b06e1ef1020914fdd61cc42b56a2eb33ef63",
-    "updates/22f/system_update.php": "12954f7c5e7cf9b868661e73bdc8cac77d3939c0eefb9a927dd9b53b8ab0a8ad",
-    "updates/22f/echo22f-sync.service": "bbfe49a20fb0b369eb858e90bb29ef4f567297ea3cc626451b27f116039c287d",
-    "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35"
+    "updates/22f/sync.py": "7fd5683736803852d07c42f8b2947e2f97e2e59f0ba50522c47e651a6f692c32",
+    "updates/22f/system_update.php": "287799e6bd7fcb9b60168c4dbcfe576ba0c7cb03b043964fe8bd77ae32b4fab2",
+    "updates/22f/echo22f-sync.service": "9ff496cf3f533e4c43c1d6c6b74dfe1fe393986bc0fa1b6f20ee55042822b9bb",
+    "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35",
+    "updates/22f/domains.py": "c5a9189e573d81d24f45a4785894106d36f23bd55c49f8ed519a55ba496383fb",
+    "updates/22f/echo22f-domains.service": "8df2007ef8ccefe04c9ad533f5999116ddc02858266fd54a85568a9273edb682"
 }
-ECHO_REF = "8841ba98ada06d23b12257fb2de114d4b00d2b8d"
+ECHO_REF = "e8c0c4391c76efa68986e557680c4ae48bfb0b17"
 ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
 
 
@@ -485,6 +487,13 @@ def install_echo_updates(add_domain=None):
                     new = mod['nginx'](old.decode(), settings['ip'],settings['hosts']).encode()
                     if old!=new:
                         changes[conf]=(old,new)
+                domains = runpy.run_path(str(stage/'domains.py'))
+                conf = root/'nginx/conf/nginx.conf'
+                original = conf.read_bytes()
+                candidate = changes.get(conf,(original,original))[1]
+                updated = domains['setup'](candidate.decode()).encode()
+                if updated!=original:
+                    changes[conf]=(original,updated)
             (stage/'dns.json').write_text(json.dumps(settings))
             (stage/'dns.json').chmod(0o644)
             running = subprocess.run(['systemctl','is-enabled','--quiet',timer]).returncode==0
@@ -493,10 +502,13 @@ def install_echo_updates(add_domain=None):
             try:
                 if changes:
                     mod['install'](changes)
+                if settings:
+                    import hashlib
+                    domains['write'](domains['DATA']/'approved',hashlib.sha256(conf.read_bytes()).hexdigest().encode())
                 for path in stage.iterdir():
                     if path.is_file():
                         os.replace(path,base/path.name)
-                for n in (unit,timer):
+                for n in (unit,timer,'echo22f-domains.service'):
                     with tempfile.NamedTemporaryFile(dir=system,delete=False) as t:
                         t.write((base/n).read_bytes())
                         os.fchmod(t.fileno(),0o644)
