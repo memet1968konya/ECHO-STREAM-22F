@@ -411,13 +411,13 @@ def install_echo_engine():
 # ECHO 22F MAIN integration. Payload checksums are generated at release time.
 ECHO_FILES = {
     "ECHO-LB.py": "dcf2ca5e474cd1493b001f032e43d769047860ff2ec16cdc063733f65b6b8a4d",
-    "updates/22f/panel.py": "379bd35af44dc846c5a940939096c37a281f9f129179f487728e96b68fda12a8",
+    "updates/22f/panel.py": "c0d789747874b50ae722c29db0414befeb5d0a5e03442f7783ecf716cd80368d",
     "updates/22f/sync.py": "2f93ec75b1b0dcdfaa40bd5e9ce7b06e1ef1020914fdd61cc42b56a2eb33ef63",
     "updates/22f/system_update.php": "12954f7c5e7cf9b868661e73bdc8cac77d3939c0eefb9a927dd9b53b8ab0a8ad",
     "updates/22f/echo22f-sync.service": "bbfe49a20fb0b369eb858e90bb29ef4f567297ea3cc626451b27f116039c287d",
     "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35"
 }
-ECHO_REF = "eddaa1ff6f9d5c095b4f9a58faeb1200668e314e"
+ECHO_REF = "8841ba98ada06d23b12257fb2de114d4b00d2b8d"
 ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
 
 
@@ -449,7 +449,7 @@ def echo_dns(root, previous):
     return json.loads(previous.read_text()) if previous.is_file() else {}
 
 
-def install_echo_updates():
+def install_echo_updates(add_domain=None):
     import fcntl, tempfile, runpy
     from pathlib import Path
     root = Path(ECHO_HOME)
@@ -469,22 +469,30 @@ def install_echo_updates():
             stage = Path(name)
             echo_payload(stage)
             settings = echo_dns(root,base/'dns.json')
-            (stage/'dns.json').write_text(json.dumps(settings))
-            (stage/'dns.json').chmod(0o644)
+            changes = {}
+            if add_domain is not None and not settings:
+                raise RuntimeError('Önce ana IP ve ilk DNS kaydını yapılandırın.')
             if settings:
                 mod = runpy.run_path(str(stage/'panel.py'))
-                conf = root/'nginx/conf/nginx.conf'
-                if conf.resolve()!=conf:
-                    raise RuntimeError('Unexpected Nginx path')
-                old = conf.read_bytes()
-                new = mod['nginx'](old.decode(), settings['ip'],settings['hosts']).encode()
-                if old!=new:
-                    mod['install']({conf:(old,new)})
+                if add_domain is not None:
+                    settings['hosts'] = list(dict.fromkeys(settings['hosts']+[add_domain.lower()]))
+                    changes = mod['plan'](root, settings['ip'], settings['hosts'], dns_only=True)
+                else:
+                    conf = root/'nginx/conf/nginx.conf'
+                    if conf.resolve()!=conf:
+                        raise RuntimeError('Unexpected Nginx path')
+                    old = conf.read_bytes()
+                    new = mod['nginx'](old.decode(), settings['ip'],settings['hosts']).encode()
+                    if old!=new:
+                        changes[conf]=(old,new)
+            (stage/'dns.json').write_text(json.dumps(settings))
+            (stage/'dns.json').chmod(0o644)
             running = subprocess.run(['systemctl','is-enabled','--quiet',timer]).returncode==0
             if running:
                 subprocess.run(['systemctl','stop',timer],check=True)
             try:
-                # The timer and manual check share the same service account and lock.
+                if changes:
+                    mod['install'](changes)
                 for path in stage.iterdir():
                     if path.is_file():
                         os.replace(path,base/path.name)
@@ -505,11 +513,14 @@ def install_echo_updates():
 
 
 if __name__ == "__main__":
+    if len(sys.argv)==4 and sys.argv[1:3]==["--echo-update","--add-domain"]:
+        install_echo_updates(sys.argv[3])
+        sys.exit(0)
     if sys.argv[1:] == ["--echo-update"]:
         install_echo_updates()
         sys.exit(0)
     if sys.argv[1:]:
-        sys.exit("Usage: install.py [--echo-update]")
+        sys.exit("Usage: install.py [--echo-update [--add-domain hostname]]")
     try: rVersion = os.popen('lsb_release -sr').read().strip()
     except: rVersion = None
     if not rVersion in rVersions:

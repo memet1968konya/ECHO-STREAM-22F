@@ -56,3 +56,13 @@ Daha önce V1 uygulanmışsa tekrar çalıştırmayın. İlk kurulumda ana sunuc
 ```bash
 python3 -m unittest discover -s updates/22f -v
 ```
+
+## Ek yayın alan adı
+
+İlk alan adları yapılandırılmış MAIN üzerinde, DNS kaydının doğru sunucuyu kullandığını kontrol ettikten sonra örnekteki adı değiştirin.
+
+```bash
+python3 -I install.py --echo-update --add-domain tv.example.org
+```
+
+Bu seçenek mevcut adları koruyarak yayın adresini Nginx, API ve yerel güncelleme ayarlarına ekler. DNS sağlayıcısının kayıtlarını değiştirmez. Proxy kullanılıyorsa kaynak sunucuyu sağlayıcının panelinden doğrulayın. Nginx testi, göreli include yolları için geçici dosyayı nginx.conf ile aynı dizine yazar. Test başarısız olursa iki canlı dosya da korunur.
