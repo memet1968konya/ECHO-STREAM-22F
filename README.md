@@ -1,5 +1,7 @@
 # ECHO STREAM 22F
 
+[Mevcut 22F kurulumu için LB, MAG düzenleme ve çoklu DNS güncellemeleri](updates/22f/README.md)
+
 ## Yeni MAIN ve LB kurulumu
 
 Ubuntu 24.04 üzerinde güncel install.py ile MAIN veya LB seçin. Kurucu, servisler başlamadan önce yerel echo_ffmpeg.py dosyasını doğrular. Dosya eksikse veya sürümü farklıysa GitHub üzerinden indirir ve SHA-256 değerini kontrol eder. UPDATE da aynı profili uygular. Bir hata olursa kurulumun tamamlandığını varsaymayın.
