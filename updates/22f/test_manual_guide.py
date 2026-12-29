@@ -41,7 +41,36 @@ class Checks(unittest.TestCase):
         logos = [dict(channel=i,url='https://example.org/'+i,feed='main') for i in ('a','b')]
         channels = [dict(id=i,name='Kanal D',country=c) for i,c in [('a','TR'),('b','AT')]]
         with patch.object(guide,'table',side_effect=[logos,channels]):
-            self.assertEqual(guide.match_logos(db),1)
+            self.assertEqual(guide.match_logos(db),2)
         sql,params = db.execute.call_args.args
         self.assertIn("COALESCE(stream_icon,'')=''",sql)
         self.assertEqual(params,('https://example.org/a',1))
+
+    def test_quality_aliases(self):
+        for label in ('TR: ATV H265','TR | ATV FHD','ATV 4K','ATV HD+','ATV HEVC','ATV_1080P'):
+            self.assertEqual(guide.plain(label)[0],'atv')
+        self.assertNotEqual(guide.plain('Canal+')[0],guide.plain('Canal')[0])
+
+    def test_source_priority(self):
+        db=Mock()
+        db.execute.return_value=1
+        original=dict(id=16,epg_name='Turk',epg_file=guide.GUIDES['EK Turkey'][0],
+                      data=json.dumps({'a':{'display_name':'TRT 1 HD'},'b':{'display_name':'TRT 1'}}))
+        extra=dict(id=30,epg_name='EK Germany',data=original['data'])
+        row=dict(id=1,stream_display_name='TRT 1',epg_id=None)
+        db.fetchall.side_effect=[[original,extra],[row,dict(row,stream_display_name='DE: TRT 1')]]
+        self.assertEqual(guide.match_guides(db),2)
+        self.assertEqual(db.execute.call_args_list[-2].args[1][:2],(16,'b'))
+        self.assertEqual(db.execute.call_args.args[1][:2],(30,'b'))
+
+    def test_country_priority(self):
+        db=Mock()
+        db.execute.return_value=1
+        db.fetchall.return_value=[dict(id=1,stream_display_name=n,epg_name=None)
+                                  for n in ('Demo','AT: Demo','TR: Demo')]
+        logos=[dict(channel=i,url='https://example.org/'+i) for i in ('a','b')]
+        channels=[dict(id=i,name='Demo',country=c) for i,c in [('a','AT'),('b','DE')]]
+        with patch.object(guide,'table',side_effect=[logos,channels]):
+            self.assertEqual(guide.match_logos(db),2)
+        self.assertEqual(db.execute.call_args_list[-2].args[1][0],'https://example.org/b')
+        self.assertEqual(db.execute.call_args.args[1][0],'https://example.org/a')

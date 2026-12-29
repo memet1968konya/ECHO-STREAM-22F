@@ -32,12 +32,24 @@ def connect():
     return pymysql.connect(host=c["host"], user=c["db_user"], password=c["db_pass"], database=c["db_name"],
                            port=int(c["db_port"]), charset="utf8", autocommit=True, cursorclass=pymysql.cursors.DictCursor)
 
+def guide_info(source):
+    name = source.get("epg_name") or ""
+    if name in GUIDES:
+        return GUIDES[name][1:]
+    # The installer skips an already registered URL, including renamed sources.
+    for url, region, _ in GUIDES.values():
+        if source.get("epg_file") == url:
+            return region, 0
+    return "", 0
+
+
 def plain(text):
     """'TR: Show TV FHD' -> ('showtv', 'TR')"""
     text, country = re.sub(r"<[^>]*>", "", str(text or "")).strip(), ""
     m = re.match(r"^\s*[\[(|]*\s*(" + COUNTRIES + r")(?:\s*[\])|:\-]+\s*|\s+)(.+)$", text, re.I)
     if m:
         country, text = m[1].upper(), m[2]
+    text = re.sub(r"(?i)(?<!\w)(?:fhd|uhd|hd|sd)\+(?!\w)", " ", text.replace("_", " "))
     text = unicodedata.normalize("NFKD", text.translate(LETTERS).lower())
     text = QUALITY.sub(" ", "".join(ch for ch in text if not unicodedata.combining(ch)))
     return re.sub(r"[\W_]", "", text), "GB" if country == "UK" else country
@@ -59,10 +71,10 @@ def read_guides():
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800, check=True)
 
 def match_guides(db):
-    db.execute("SELECT id,epg_name,data FROM epg")
+    db.execute("SELECT id,epg_name,epg_file,data FROM epg")
     index, countries = {}, {}
     for source in db.fetchall():
-        _, country, order = GUIDES.get(source["epg_name"], ("", "", 0))
+        country, order = guide_info(source)
         countries[source["id"]] = country
         try:
             channels = json.loads(source["data"] or "{}")
@@ -81,14 +93,21 @@ def match_guides(db):
     done = 0
     for row in db.fetchall():
         name, country = plain(row["stream_display_name"])
-        options = index.get(name) or index.get(other(name)) or []
-        if row["epg_id"] not in (None, 0, "0", ""):
-            options = [o for o in options if o[0] == row["epg_id"]]
-        if country:  # a country in the name rules out the guides of other countries
-            options = [o for o in options if countries[o[0]] in ("", country)]
-        if len(options) != 1:
-            continue  # unknown, or the same name in two guides
-        epg, key, lang, _, _ = options[0]
+        for candidate in (name, other(name)):
+            options = index.get(candidate, [])
+            if row["epg_id"] not in (None, 0, "0", ""):
+                options = [o for o in options if o[0] == row["epg_id"]]
+            if country:
+                options = [o for o in options if countries[o[0]] in ("", country)]
+            if options:
+                break
+        if not options:
+            continue
+        priority = min(o[3] for o in options)
+        options = [o for o in options if o[3] == priority]
+        if len({o[0] for o in options}) != 1:
+            continue
+        epg, key, lang, _, _ = min(options, key=lambda o: o[4])
         done += db.execute("UPDATE streams SET epg_id=%s,channel_id=%s,epg_lang=COALESCE(NULLIF(epg_lang,\'\'),%s) WHERE id=%s AND type=1 AND COALESCE(epg_id,0) IN (0,%s) AND COALESCE(channel_id,'')=''",
                            (epg, key, lang, row["id"], epg))
     print("EPG eslesen kanal:", done)
@@ -113,7 +132,7 @@ def table(name):
             yield from csv.DictReader(f)
 
 def match_logos(db):
-    db.execute("SELECT s.id,s.stream_display_name,e.epg_name FROM streams s LEFT JOIN epg e ON e.id=s.epg_id "
+    db.execute("SELECT s.id,s.stream_display_name,e.epg_name,e.epg_file FROM streams s LEFT JOIN epg e ON e.id=s.epg_id "
                "WHERE s.type=1 AND COALESCE(s.stream_icon,'')=''")
     rows = db.fetchall()
     if not rows:
@@ -137,13 +156,17 @@ def match_logos(db):
     for row in rows:
         name, country = plain(row["stream_display_name"])
         options = names.get(name, {})
-        guide = GUIDES.get(row["epg_name"], ("", "", 0))[1]
-        region = country or guide
+        region = country or guide_info(row)[0]
         ids = {}
         for found in (options, names.get(other(name), {})):
-            if found:
-                ids = found.get(region, {}) if region else next(iter(found.values())) if len(found)==1 else {}
+            for code in ([region] if region else ["TR", "DE", "AT"]):
+                ids = found.get(code, {})
+                if ids:
+                    break
+            if ids:
                 break
+        if not ids and not region and len(options) == 1:
+            ids = next(iter(options.values()))
         best = [i for i, r in ids.items() if r == min(ids.values())]
         if len(best) == 1:
             done += db.execute("UPDATE streams SET stream_icon=%s WHERE id=%s AND type=1 AND COALESCE(stream_icon,'')=''", (logos[best[0]][1], row["id"]))
