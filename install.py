@@ -412,17 +412,21 @@ def install_echo_engine():
 ECHO_FILES = {
     "ECHO-LB.py": "dcf2ca5e474cd1493b001f032e43d769047860ff2ec16cdc063733f65b6b8a4d",
     "updates/22f/panel.py": "2b60f32819b1856589ca26f2aae68f754eb046f11a4c6a39f123c6107f35b35e",
-    "updates/22f/sync.py": "ffbab9aa01284a2da0ef827a6f545d909ad96d08c02f556f9af83ecf5fd6fb6d",
-    "updates/22f/system_update.php": "287799e6bd7fcb9b60168c4dbcfe576ba0c7cb03b043964fe8bd77ae32b4fab2",
-    "updates/22f/echo22f-sync.service": "9ff496cf3f533e4c43c1d6c6b74dfe1fe393986bc0fa1b6f20ee55042822b9bb",
+    "updates/22f/sync.py": "0ffdee5c56813149b2e2544c51cbbb2e04203357b01cb5fa5f3ee3cd6523ce6a",
+    "updates/22f/system_update.php": "6e5bc31c4f45b96c9f7fbbda21e52c79892e96ef35e9028734847f44acc4859a",
+    "updates/22f/echo22f-sync.service": "0ca5d51d1e742cdbad64a8b4f08fe7b600af0159349bc705217c6ed24116521e",
     "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35",
     "updates/22f/domains.py": "c5a9189e573d81d24f45a4785894106d36f23bd55c49f8ed519a55ba496383fb",
     "updates/22f/echo22f-domains.service": "8df2007ef8ccefe04c9ad533f5999116ddc02858266fd54a85568a9273edb682",
     "updates/22f/guide.py": "37107a1afba050eacb172c5caf2bf8f8fbf1842e4192e067c350454c078802eb",
-    "updates/22f/echo22f-guide.service": "1809a0ed2b7605170f7382bef142c08fbcaad26bf76b00ebe820e5492591c476",
-    "updates/22f/echo22f-guide.timer": "6c5bfe57de1c21e6a184380ef28cf270234eef4a4d0da225e7fb1039c5799e96"
+    "updates/22f/echo22f-guide.service": "0fe3a7bcc26a45694e1096463fa73f37d4e5765bf6572786e112654fe689068c",
+    "updates/22f/echo22f-guide.timer": "6c5bfe57de1c21e6a184380ef28cf270234eef4a4d0da225e7fb1039c5799e96",
+    "updates/22f/releases.py": "161cb2a2db764e94619ff488ae6eecdd951f3a394232789c0cad0ca925e0a77a",
+    "updates/22f/echo22f-check.service": "ae59fc01683f37d7f2966897b0cf2f3eacd88edf15eef4d5ef917d19c0812977",
+    "updates/22f/echo22f-check.timer": "7d7c072c6cf01dc5a5215f33dc34794891ee86053dda8bed77910e76f57802a2",
+    "updates/22f/echo22f-check.path": "51a3197bf0bda6a77fdd70b04667089a806bf4770b5cceb91d1e6ff7bec82f61"
 }
-ECHO_REF = "d5fd1d758f30f9907ddd5a776e7c5f4112c2b461"
+ECHO_REF = "5a43e4bd9636930aa8d2096d19fcd422e3427077"
 ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
 
 
@@ -455,7 +459,7 @@ def echo_dns(root, previous):
 
 
 def install_echo_updates(add_domain=None):
-    import fcntl, tempfile, runpy
+    import fcntl, tempfile, runpy, time
     from pathlib import Path
     root = Path(ECHO_HOME)
     if not (root/'admin/table_search.php').is_file():
@@ -473,6 +477,9 @@ def install_echo_updates(add_domain=None):
         with tempfile.TemporaryDirectory(dir='/opt',prefix='echo22f-stage-') as name:
             stage = Path(name)
             echo_payload(stage)
+            version = stage/'version.json'
+            version.write_text(json.dumps(dict(ref=ECHO_REF, hashes=ECHO_FILES, installed=int(time.time()))))
+            version.chmod(0o644)
             settings = echo_dns(root,base/'dns.json')
             changes = {}
             if add_domain is not None and not settings:
@@ -511,7 +518,7 @@ def install_echo_updates(add_domain=None):
                 for path in stage.iterdir():
                     if path.is_file():
                         os.replace(path,base/path.name)
-                for n in (unit,timer,'echo22f-domains.service','echo22f-guide.service','echo22f-guide.timer'):
+                for n in (unit,timer,'echo22f-domains.service','echo22f-guide.service','echo22f-guide.timer','echo22f-check.service','echo22f-check.timer','echo22f-check.path'):
                     with tempfile.NamedTemporaryFile(dir=system,delete=False) as t:
                         t.write((base/n).read_bytes())
                         os.fchmod(t.fileno(),0o644)
@@ -524,6 +531,8 @@ def install_echo_updates(add_domain=None):
                 if running:
                     subprocess.run(['systemctl','start',timer],check=True)
             subprocess.run(['systemctl','enable','--now',timer],check=True)
+            subprocess.run(['systemctl','enable','--now','echo22f-check.path','echo22f-check.timer'],check=True)
+            print('GitHub bildirimleri etkin. Kurulum manuel.')
             if (root/'pytools/config.py').is_file():
                 subprocess.run(['systemctl','enable','--now','echo22f-guide.timer'],check=True)
                 print('EPG ve logo taraması zamanlandı.')
