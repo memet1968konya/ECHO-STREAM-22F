@@ -46,3 +46,11 @@ class Engine(unittest.TestCase):
                 f.write_text('unknown version')
                 with patch.object(sys,'argv',['test','kur']),self.assertRaises(SystemExit): e.main()
                 self.assertEqual(f.read_text(),'unknown version')
+    def test_workspace(self):
+        from types import SimpleNamespace as NS
+        def fs(path):
+            return NS(f_bavail=1 if str(path)=='/var/tmp' else 6,
+                      f_frsize=1024**3,f_flag=os.ST_NOEXEC if str(path)=='/home' else 0)
+        with patch.object(Path,'stat',return_value=NS(st_uid=0,st_mode=0o40755)),patch.object(Path,'resolve',lambda p:p),patch.object(e.os,'statvfs',side_effect=fs),patch.object(e.sp,'check_output',side_effect=['ext2/ext3','tmpfs','xfs','xfs','ext2/ext3']),patch.object(e.sp,'run',return_value=NS(returncode=0)):
+            self.assertEqual(e.workspace(3*1024**3,'nobody',['/var/tmp','/tmp','/home','/opt']),'/opt')
+            with self.assertRaises(SystemExit): e.workspace(3*1024**3,'nobody',['/var/tmp'])

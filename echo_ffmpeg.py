@@ -36,7 +36,7 @@ def backup():
     print('Yedek doğrulandı:',B,flush=True)
 BUILD=r'''
 set -euo pipefail
-export LC_ALL=C HOME="$PWD" GNUPGHOME="$PWD/keys"
+export LC_ALL=C TMPDIR="$PWD" HOME="$PWD" GNUPGHOME="$PWD/keys"
 mkdir -m700 keys
 a=ffmpeg-7.1.6.tar.xz
 for p in ffmpeg-devel.asc releases/$a releases/$a.asc; do
@@ -49,6 +49,29 @@ cd ffmpeg-7.1.6
 ./configure --disable-autodetect --enable-openssl --enable-zlib --enable-version3 --disable-doc --disable-debug --disable-ffplay --disable-encoders --enable-encoder=mpeg2video,aac --disable-devices --enable-indev=lavfi >../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
 nice -n 15 make -j2 ffmpeg ffprobe >../make.log 2>&1 || { tail -30 ../make.log; exit 1; }
 '''
+def workspace(minimum, user, candidates=None):
+    if candidates is None:
+        custom=os.environ.get('ECHO_BUILD_DIR')
+        candidates=[custom] if custom else ['/var/tmp','/opt','/home','/data','/mnt','/srv','/tmp']
+    details=[]
+    for name in candidates:
+        path=Path(name)
+        try:
+            if not path.is_absolute() or not path.is_dir() or path.resolve()!=path: continue
+            st=path.stat()
+            if st.st_uid!=0 or (st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX): continue
+            fs=os.statvfs(path)
+            free=fs.f_bavail*fs.f_frsize
+            kind=sp.check_output(['stat','-f','-c','%T',str(path)],text=True).strip()
+            details.append(f'{path} {kind} {free/1024**3:.2f} GiB')
+            if kind not in ('ext2/ext3','xfs','btrfs','zfs','overlayfs','f2fs'): continue
+            if free<=minimum or fs.f_flag & (os.ST_RDONLY|os.ST_NOEXEC): continue
+            if sp.run(['runuser','-u',user,'--','test','-x',str(path)]).returncode: continue
+            print(f'Geçici dizin: {details[-1]}',flush=True)
+            return str(path)
+        except (OSError,sp.SubprocessError): continue
+    raise SystemExit('DURDU: uygun çalışma alanı yok. Gereken boş alan > %.2f GiB. '%(minimum/1024**3)+' | '.join(details))
+
 def setup():
     check((R/'streams').is_dir() and F.is_file() and F.resolve()==F and os.access(F,os.X_OK),'22F motoru bulunamadı')
     if not B.exists():
@@ -57,14 +80,15 @@ def setup():
     backup()
     if (A/'ok').is_file(): return
     check(sha(F)==sha(B/'bin/ffmpeg'),'Mevcut motor ilk yedekten farklı')
-    check(shutil.disk_usage('/var/tmp').free>3*1024**3,'/var/tmp alanı yetersiz')
-    check(sp.check_output(['stat','-f','-c','%T','/var/tmp']).strip()!=b'tmpfs','/var/tmp RAM üzerinde')
+    check(shutil.disk_usage(A).free>256*1024**2,'/opt altında 256 MiB boş alan gerekli')
+    build=workspace(3*1024**3,'nobody')
     pkgs='build-essential nasm pkg-config libssl-dev zlib1g-dev ca-certificates curl gnupg xz-utils'.split()
     if any(sp.run(['dpkg','-s',p],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode for p in pkgs):
         run(['apt-get','update'])
         run(['apt-get','install','-y','--no-remove','--no-install-recommends']+pkgs,env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',NEEDRESTART_MODE='l'))
     print('İmzalı kaynak indiriliyor ve iki iş parçacığıyla derleniyor...',flush=True)
-    with tempfile.TemporaryDirectory(dir='/var/tmp') as tmp:
+    check(shutil.disk_usage(build).free>3*1024**3,'Paket kurulumundan sonra derleme alanı yetersiz')
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
         shutil.chown(tmp,'nobody','nogroup')
         run(['runuser','-u','nobody','--','bash','-c',BUILD],cwd=tmp)
         for f in ('ffmpeg','ffprobe'):
@@ -162,7 +186,8 @@ def test():
     other=[x.replace('/44_', '/34_') for x in a]
     check(env['adapt'](other,'segment_all')[-1]==other[-1] and not env['adapt'](['-version'],'segment_all'),'Genel profil')
     check(not env['adapt']([x if x!='copy' else 'libx264' for x in a],'segment_all'),'Transcode kontrolü')
-    with tempfile.TemporaryDirectory(dir='/var/tmp') as tmp:
+    testdir=workspace(64*1024**2,'xtreamcodes') if os.getuid()==0 else None
+    with tempfile.TemporaryDirectory(dir=testdir) as tmp:
         d=Path(tmp)
         pre=['runuser','-u','xtreamcodes','--'] if os.getuid()==0 else []
         if pre: shutil.chown(tmp,'xtreamcodes','xtreamcodes')

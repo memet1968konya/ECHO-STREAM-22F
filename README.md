@@ -14,7 +14,7 @@ python3 -I /root/echo_ffmpeg.py kur &&
 python3 -I /root/echo_ffmpeg.py durum
 ```
 
-Derleme için internet, derleme araçları, Python 3.9+ ve /var/tmp üzerinde 3 GiB'den fazla boş alan gerekir. Eksik paketler apt ile kurulur. FFmpeg 7.1.6 kaynak imzası doğrulanır ve iki iş parçacığıyla derlenir. Mevcut doğrulanmış motor yeniden kullanılır. Yedekler her makinede /var/backups/echo-22f-ffmpeg7 altında tutulur. Panel veritabanı değişmez.
+Derleme için internet, derleme araçları, Python 3.9+ ve yerel diskte 3 GiB üzerinde boş alan gerekir. Kurucu /var/tmp, /opt, /home, /data, /mnt, /srv ve /tmp dizinlerini sırayla kontrol eder. RAM diskleri ve noexec alanlarını atlar. Başka bir yerel disk için ECHO_BUILD_DIR=/disk2 python3 -I /root/echo_ffmpeg.py kur kullanabilirsiniz. Eksik paketler apt ile kurulur. FFmpeg 7.1.6 kaynak imzası doğrulanır ve iki iş parçacığıyla derlenir. Mevcut doğrulanmış motor yeniden kullanılır. Yedekler her makinede /var/backups/echo-22f-ffmpeg7 altında tutulur. Panel veritabanı değişmez.
 
 Profil yalnızca tanınan HTTP/HTTPS MPEG-TS canlı kopyalama komutlarını yeni motora yönlendirir. Diğer komutlar eski motoru kullanır. Hedef 4 saniye ve 12 liste girdisidir. Temizleyici, listede gördüğü parçaların önceki 12 tanesini de saklar. 256 MiB tek dosya sınırı aşılırsa süreç durabilir. Bu sınır toplam RAM kullanımını sınırlamaz.
 

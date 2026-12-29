@@ -389,7 +389,7 @@ def install_echo_engine():
     """Use the same verified release in a checkout or standalone install.py."""
     import hashlib
     from pathlib import Path
-    expected = "b42114cad189595846e0762f3ef3ae24f28e4952706be026150e8289b4aca69b"
+    expected = "a978cb46fd27584084dcf3414d0af069b8b6730da4af1459108eb6b52009a589"
     local = Path(__file__).resolve().with_name("echo_ffmpeg.py")
     data = local.read_bytes() if local.is_file() else b""
     if hashlib.sha256(data).hexdigest() != expected:
