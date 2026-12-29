@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply validated ECHO DNS requests before panel sync
+ConditionPathExists=/var/lib/echo22f-sync/domain-request
+ConditionPathExists=/etc/echo22f-domains/approved
+Before=echo22f-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/echo22f-sync/domains.py
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/etc/echo22f-domains /var/lib/echo22f-sync
+NoNewPrivileges=true
+PrivateTmp=true
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_PTRACE
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077

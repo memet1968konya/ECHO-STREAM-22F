@@ -1,6 +1,8 @@
 [Unit]
 Description=Reconcile the installed ECHO 22F panel patches
 After=local-fs.target
+Wants=echo22f-domains.service
+After=echo22f-domains.service
 ConditionPathExists=/home/xtreamcodes/iptv_xtream_codes/admin/table_search.php
 
 [Service]

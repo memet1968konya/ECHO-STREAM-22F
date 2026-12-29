@@ -21,14 +21,34 @@ FILES = ('admin/table_search.php', 'admin/mags.php', 'admin/header.php',
          'admin/header_sidebar.php', 'admin/echo22f_sync.php',
          'admin/servers.php', 'admin/echo_lb_progress.php', 'pytools/balancer.py',
          'wwwdir/includes/ek_yol.php', 'nginx/conf/nginx.conf')
+EXTRA = Path('/etc/echo22f-domains/names.conf')
 MENU = '''<!-- ECHO-22F-SYNC -->
 <?php if (!empty($rPermissions["is_admin"]) && hasPermissions("adv","servers")) { ?>
-<li class="dropdown"><a class="nav-link" href="./echo22f_sync.php">System Update · 22F</a></li>
+<li class="dropdown"><a class="nav-link" href="./echo22f_sync.php">System Update · 22F / DNS</a></li>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("a.dropdown-toggle, a.has-arrow, .topbar-menu a, #sidebar-menu a").forEach(function (item) {
+        if (item.textContent.replace(/\\s+/g," ").trim().toLowerCase() !== "domains & dns") return;
+        var list = item.parentElement.querySelector(".dropdown-menu, ul");
+        if (!list || list.querySelector("a[href*='echo22f_sync.php']")) return;
+        var link = document.createElement("a");
+        link.href = "./echo22f_sync.php#dns";
+        link.className = "dropdown-item";
+        link.textContent = "Yayın alan adları";
+        if (list.tagName === "UL") list.appendChild(document.createElement("li")).appendChild(link);
+        else list.appendChild(link);
+    });
+});
+</script>
 <?php } ?>'''
 
 
 def menu(text):
     if 'echo22f_sync.php' in text:
+        if 'Yayın alan adları' not in text and '<!-- ECHO-22F-SYNC -->' in text:
+            i = text.index('<!-- ECHO-22F-SYNC -->')
+            end = text.index('<?php } ?>',i)+len('<?php } ?>')
+            return text[:i]+MENU+text[end:]
         return text
     m = re.search(r'<ul\b[^>]*\btopnav-menu\b[^>]*>', text, re.I)
     if m:
@@ -48,6 +68,7 @@ def snapshot():
         if path.exists() and (not path.is_file() or path.stat().st_size > 8000000):
             raise ValueError('Unexpected file: '+name)
         data[name] = path.read_bytes() if path.exists() else None
+    data['domains'] = EXTRA.read_bytes() if EXTRA.exists() else b''
     return data
 
 
@@ -93,7 +114,14 @@ def changes(data, settings):
         expected = PANEL['nginx'](data[FILES[9]].decode(), settings['ip'], hosts)
         if expected.encode() != data[FILES[9]]:
             raise ValueError('Nginx değişti. Ana makinede --echo-update çalıştırın.')
-        transform(FILES[8],lambda s: PANEL['route'](s, hosts))
+        extra = []
+        if data.get('domains'):
+            for line in data['domains'].decode().splitlines():
+                m = re.fullmatch(r'server_name ([a-z0-9.-]+);',line)
+                if not m:
+                    raise ValueError('Invalid domain record')
+                extra.append(m[1])
+        transform(FILES[8],lambda s: PANEL['route'](s, hosts + extra))
         notes.append('DNS etkin')
     else:
         notes.append('Özel DNS tanımlı değil')
@@ -164,6 +192,8 @@ def main(force=False):
         force = True
     data = snapshot()
     sig = signature(data)
+    if (STATE/'domains-applied').exists() and (STATE/'domains-applied').read_bytes()!=data['domains']:
+        force=True
     saved = STATE/'installed'
     candidate = STATE/'candidate'
     if not force:
@@ -180,6 +210,7 @@ def main(force=False):
     if signature(snapshot())!=expected:
         raise RuntimeError('Files changed during verification')
     atomic(saved,expected.encode())
+    atomic(STATE/'domains-applied',data['domains'])
     candidate.unlink(missing_ok=True)
     msg = f'{len(planned)} dosya güncellendi. MAG etkin. '+'. '.join(notes)
     status(msg)
