@@ -99,8 +99,8 @@ def route(source, hosts):
     return source[:pos]+code.replace('CLASSNAME', cls[1]).replace('HOSTS', ', '.join('"'+h+'"' for h in hosts))+source[pos:]
 
 
-def plan(root, ip, hosts):
-    funcs = {'admin/table_search.php': mag, 'admin/mags.php': clean_js}
+def plan(root, ip, hosts, dns_only=False):
+    funcs = {} if dns_only else {'admin/table_search.php': mag, 'admin/mags.php': clean_js}
     if ip or hosts:
         if not ip or not hosts or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+', h) for h in hosts):
             raise ValueError('Use --ip and --hosts with lowercase DNS names')
@@ -127,7 +127,9 @@ def install(changes):
     try:
         for p, (old, new) in changes.items():
             shutil.copy2(p, backup/p.name)
-            with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as t:
+            # Nginx resolves relative includes against the directory of -c.
+            directory = conf.parent if p == conf else ROOT
+            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as t:
                 pending[p] = Path(t.name)
                 t.write(new)
             if p.suffix == '.php':
