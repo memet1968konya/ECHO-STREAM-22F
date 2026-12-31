@@ -418,7 +418,7 @@ ECHO_FILES = {
     "updates/22f/echo22f-sync.timer": "0e4f8e6204a87158d1f900b87366ced0ebd657704fb25b3b50c594ae9af63f35",
     "updates/22f/domains.py": "c5a9189e573d81d24f45a4785894106d36f23bd55c49f8ed519a55ba496383fb",
     "updates/22f/echo22f-domains.service": "8df2007ef8ccefe04c9ad533f5999116ddc02858266fd54a85568a9273edb682",
-    "updates/22f/guide.py": "ffa338cbd6348adf2702a105845986493154c2cdf17c2b0cf458fce010f5b7d1",
+    "updates/22f/guide.py": "e23248bd446ebdb3d1127c20d35a8b43f37c7debf168cbf1e7a441a8da28d876",
     "updates/22f/echo22f-guide.service": "0fe3a7bcc26a45694e1096463fa73f37d4e5765bf6572786e112654fe689068c",
     "updates/22f/echo22f-guide.timer": "6c5bfe57de1c21e6a184380ef28cf270234eef4a4d0da225e7fb1039c5799e96",
     "updates/22f/releases.py": "161cb2a2db764e94619ff488ae6eecdd951f3a394232789c0cad0ca925e0a77a",
@@ -426,7 +426,7 @@ ECHO_FILES = {
     "updates/22f/echo22f-check.timer": "7d7c072c6cf01dc5a5215f33dc34794891ee86053dda8bed77910e76f57802a2",
     "updates/22f/echo22f-check.path": "51a3197bf0bda6a77fdd70b04667089a806bf4770b5cceb91d1e6ff7bec82f61"
 }
-ECHO_REF = "23d9d113dd075cd6dbc4e491ffb03cd362766751"
+ECHO_REF = "e1390f2cd2833bc2cfae52679fe6aa5b45b0434a"
 ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
 
 
