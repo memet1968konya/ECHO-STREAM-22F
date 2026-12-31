@@ -411,7 +411,7 @@ def install_echo_engine():
 # ECHO 22F MAIN integration. Payload checksums are generated at release time.
 ECHO_FILES = {
     "ECHO-LB.py": "dcf2ca5e474cd1493b001f032e43d769047860ff2ec16cdc063733f65b6b8a4d",
-    "updates/22f/panel.py": "2b60f32819b1856589ca26f2aae68f754eb046f11a4c6a39f123c6107f35b35e",
+    "updates/22f/panel.py": "a9d72493e1480b523ae91c8333bf61bbd44fca23e9775d6da0bc83fbbdf4219d",
     "updates/22f/sync.py": "0ffdee5c56813149b2e2544c51cbbb2e04203357b01cb5fa5f3ee3cd6523ce6a",
     "updates/22f/system_update.php": "6e5bc31c4f45b96c9f7fbbda21e52c79892e96ef35e9028734847f44acc4859a",
     "updates/22f/echo22f-sync.service": "0ca5d51d1e742cdbad64a8b4f08fe7b600af0159349bc705217c6ed24116521e",
@@ -426,7 +426,7 @@ ECHO_FILES = {
     "updates/22f/echo22f-check.timer": "7d7c072c6cf01dc5a5215f33dc34794891ee86053dda8bed77910e76f57802a2",
     "updates/22f/echo22f-check.path": "51a3197bf0bda6a77fdd70b04667089a806bf4770b5cceb91d1e6ff7bec82f61"
 }
-ECHO_REF = "e1390f2cd2833bc2cfae52679fe6aa5b45b0434a"
+ECHO_REF = "0586761114d029285afca9d7074e87c93d9ee637"
 ECHO_HOME = '/home/xtreamcodes/iptv_xtream_codes'
 
 
