@@ -32,7 +32,7 @@ def manual_country(source):
     if tag in source:
         if source.count(tag) != 1 or 'name="echo_country_change"' not in source:
             raise ValueError('Incomplete country patch')
-        return source
+        return country_all_option(source)
     submit = 'if (isset($_POST["submit_user"])) {'
     field = '<select name="forced_country" id="forced_country"'
     if (source.count(submit) != 1 or source.count(field) != 1
@@ -56,11 +56,28 @@ def manual_country(source):
         '''
     source = source.replace(submit, submit + guard)
     source = source.replace(field, toggle + field + ' disabled autocomplete="off"')
-    # Preserve the legacy ALL sentinel even if absent from the base dropdown.
-    end = source.index('</select>', source.index(field))
-    return source[:end] + '''<?php if (($rUser["forced_country"] ?? "") === "ALL" && !in_array("ALL", array_column($rCountries, "id"), true)) { ?>
-        <option value="ALL" selected>ALL</option><?php } ?>
-        ''' + source[end:]
+    return country_all_option(source, fresh=True)
+
+
+def country_all_option(source, fresh=False):
+    """Upgrade the original selected-only fallback on existing forms too."""
+    old = '''<?php if (($rUser["forced_country"] ?? "") === "ALL" && !in_array("ALL", array_column($rCountries, "id"), true)) { ?>
+        <option value="ALL" selected>ALL</option><?php } ?>'''
+    new = '''<?php /* ECHO-ALL-OPTION */ if (!in_array("ALL", array_column($rCountries, "id"), true)) { ?>
+        <option value="ALL"<?php if (($rUser["forced_country"] ?? "") === "ALL") { echo " selected"; } ?>>Tüm ülkeler / All countries (ALL)</option><?php } ?>'''
+    field = '<select name="forced_country" id="forced_country"'
+    if source.count(field) != 1:
+        raise ValueError('Unknown country selector')
+    start = source.index(field)
+    end = source.index('</select>', start)
+    menu = source[start:end]
+    if fresh:
+        return source[:end] + new + source[end:]
+    if menu.count(new) == 1 and old not in menu:
+        return source
+    if menu.count(old) != 1 or 'ECHO-ALL-OPTION' in menu:
+        raise ValueError('Unknown ALL option')
+    return source[:start] + menu.replace(old, new) + source[end:]
 
 
 def clean_js(source):
