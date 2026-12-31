@@ -74,3 +74,29 @@ class Checks(unittest.TestCase):
             self.assertEqual(guide.match_logos(db),2)
         self.assertEqual(db.execute.call_args_list[-2].args[1][0],'https://example.org/b')
         self.assertEqual(db.execute.call_args.args[1][0],'https://example.org/a')
+
+    def test_country_and_quality(self):
+        for label in ('TR  KANAL D  HD','TR_KANAL_D_HD','[TR] Kanal D FHD', '|TR| Kanal D 1080p'):
+            self.assertEqual(guide.plain(label), ('kanald','TR'))
+        self.assertEqual(guide.plain('DE  ARD HD'), ('ard','DE'))
+        self.assertEqual(guide.plain('DE – ARD HD'), ('ard','DE'))
+        self.assertNotIn('daserste', guide.candidates('ard','TR'))
+
+    def test_catalogs(self):
+        db = Mock()
+        db.execute.return_value = 1
+        rows = [dict(id=i, stream_display_name=n, epg_id=None) for i,n in enumerate(
+            ('TR  KANAL D  HD','DE  ARD HD','TR ARD HD','DE ARD alpha HD','DE Kanal D HD'))]
+        src = dict(id=10,epg_name='Mixed',data=json.dumps({
+            'KanalD.tr': {'display_name':'D Türkiye'}, 'DasErste.de': {'display_name':'Das Erste HD'}}))
+        db.fetchall.side_effect = [[src], rows, rows]
+        self.assertEqual(guide.match_guides(db),2)
+        self.assertEqual([x.args[1] for x in db.execute.call_args_list[-2:]],
+                         [(10,'KanalD.tr','',0,10),(10,'DasErste.de','',1,10)])
+        logos = [dict(channel=i,url='https://example.org/'+i) for i in ('KanalD.tr','DasErste.de')]
+        channels = [dict(id='KanalD.tr',name='Kanal D',country='TR'),
+                    dict(id='DasErste.de',name='Das Erste',country='DE')]
+        with patch.object(guide,'table',side_effect=[logos,channels]):
+            self.assertEqual(guide.match_logos(db),2)
+        self.assertEqual([x.args[1] for x in db.execute.call_args_list[-2:]],
+                         [('https://example.org/KanalD.tr',0),('https://example.org/DasErste.de',1)])

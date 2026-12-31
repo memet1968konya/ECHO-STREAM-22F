@@ -46,7 +46,9 @@ def guide_info(source):
 def plain(text):
     """'TR: Show TV FHD' -> ('showtv', 'TR')"""
     text, country = re.sub(r"<[^>]*>", "", str(text or "")).strip(), ""
-    m = re.match(r"^\s*[\[(|]*\s*(" + COUNTRIES + r")(?:\s*[\])|:\-]+\s*|\s+)(.+)$", text, re.I)
+    text = unicodedata.normalize("NFKC", text).replace("_", " ")
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    m = re.match(r"^[\s\[(|]*(" + COUNTRIES + r")[\s\])|:.\-–—]+(.+)$", text, re.I)
     if m:
         country, text = m[1].upper(), m[2]
     text = re.sub(r"(?i)(?<!\w)(?:fhd|uhd|hd|sd)\+(?!\w)", " ", text.replace("_", " "))
@@ -60,6 +62,18 @@ def other(name):
         return name[:-2] if len(name) >= 6 else ""
     return name + "tv" if len(name) >= 4 else ""
 
+def candidates(name, region):
+    if not name:
+        return
+    yield name
+    if region == "DE" and name in ("ard", "daserste", "arddaserste", "dasersteard"):
+        for alias in ("daserste", "ard", "arddaserste", "dasersteard"):
+            if alias != name:
+                yield alias
+    if other(name):
+        yield other(name)
+
+
 def seed(db):
     for name, (url, _, _) in GUIDES.items():
         db.execute("SELECT id FROM epg WHERE epg_file=%s OR epg_name=%s", (url, name))
@@ -72,7 +86,7 @@ def read_guides():
 
 def match_guides(db):
     db.execute("SELECT id,epg_name,epg_file,data FROM epg")
-    index, countries = {}, {}
+    index, identifiers, countries = {}, {}, {}
     for source in db.fetchall():
         country, order = guide_info(source)
         countries[source["id"]] = country
@@ -86,19 +100,31 @@ def match_guides(db):
             shown, langs = str(channel.get("display_name") or ""), channel.get("langs") or [""]
             if not isinstance(langs, list):
                 langs = [""]
-            name = plain(shown)[0]
+            name, prefix = plain(shown)
+            suffix = re.search(r"\.(" + COUNTRIES + r")$", key, re.I)
+            code = suffix[1].upper() if suffix else ""
+            region = country or prefix or ("GB" if code == "UK" else code)
+            option = (source["id"], key, str(langs[0]), order, len(shown), region)
             if name:
-                index.setdefault(name, []).append((source["id"], str(key), str(langs[0]), order, len(shown)))
+                index.setdefault(name, []).append(option)
+            identifier = plain(key[:suffix.start()] if suffix else key)[0]
+            if identifier and not identifier.isdigit():
+                identifiers.setdefault(identifier, []).append(option)
     db.execute("SELECT id,stream_display_name,epg_id FROM streams WHERE type=1 AND COALESCE(channel_id,'')=''")
     done = 0
     for row in db.fetchall():
         name, country = plain(row["stream_display_name"])
-        for candidate in (name, other(name)):
-            options = index.get(candidate, [])
-            if row["epg_id"] not in (None, 0, "0", ""):
-                options = [o for o in options if o[0] == row["epg_id"]]
-            if country:
-                options = [o for o in options if countries[o[0]] in ("", country)]
+        region = country or countries.get(row["epg_id"], "")
+        options = []
+        for catalog in (index, identifiers):
+            for candidate in candidates(name, region):
+                options = catalog.get(candidate, [])
+                if row["epg_id"] not in (None, 0, "0", ""):
+                    options = [o for o in options if o[0] == row["epg_id"]]
+                if region:
+                    options = [o for o in options if o[5] == region] or [o for o in options if not o[5]]
+                if options:
+                    break
             if options:
                 break
         if not options:
@@ -107,7 +133,9 @@ def match_guides(db):
         options = [o for o in options if o[3] == priority]
         if len({o[0] for o in options}) != 1:
             continue
-        epg, key, lang, _, _ = min(options, key=lambda o: o[4])
+        if catalog is identifiers and len(options) != 1:
+            continue
+        epg, key, lang, _, _, _ = min(options, key=lambda o: o[4])
         done += db.execute("UPDATE streams SET epg_id=%s,channel_id=%s,epg_lang=COALESCE(NULLIF(epg_lang,\'\'),%s) WHERE id=%s AND type=1 AND COALESCE(epg_id,0) IN (0,%s) AND COALESCE(channel_id,'')=''",
                            (epg, key, lang, row["id"], epg))
     print("EPG eslesen kanal:", done)
@@ -147,18 +175,23 @@ def match_logos(db):
     for c in table("channels"):
         if c.get("id") in logos:
             rank = 2 if c.get("closed") else 0
-            for n, label in enumerate([c["name"], *filter(None, c.get("alt_names", "").split(";"))]):
+            labels = [(0, c["name"])]
+            labels.extend((1, alt) for alt in (c.get("alt_names") or "").split(";") if alt)
+            if c["id"].lower().endswith("." + c["country"].lower()):
+                labels.append((2, c["id"].rsplit(".", 1)[0]))
+            for n, label in labels:
                 name = plain(label)[0]
                 if name:
                     ids = names.setdefault(name, {}).setdefault(c["country"], {})
-                    ids[c["id"]] = min(ids.get(c["id"], 9), rank + bool(n))
+                    ids[c["id"]] = min(ids.get(c["id"], 9), rank + n)
     done = 0
     for row in rows:
         name, country = plain(row["stream_display_name"])
         options = names.get(name, {})
         region = country or guide_info(row)[0]
         ids = {}
-        for found in (options, names.get(other(name), {})):
+        for candidate in candidates(name, region):
+            found = names.get(candidate, {})
             for code in ([region] if region else ["TR", "DE", "AT"]):
                 ids = found.get(code, {})
                 if ids:
